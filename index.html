@@ -1,0 +1,1072 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Team Task Dashboard</title>
+<meta name="description" content="A simple shared task dashboard for a small team. People add tasks, assign them to a teammate, set start and due dates, and move them between Not started, In progress and Done. A person filter switches between everyone's tasks and one member's own. A board view shows the three status columns with cards you drag between them, a timeline view shows every task as a bar on a calendar, and a Summaries tab lists every week with the tasks finished, tasks still open, a notes and issues thread, and a button to copy a recap for Slack. Similar to a lightweight Notion or Trello board.">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script>
+// ===== YOUR SUPABASE PROJECT (Project Settings → API) =====
+const SUPABASE_URL = "https://kiczxphrecxnzmjuohkk.supabase.co/rest/v1/";        // e.g. https://abcdefgh.supabase.co
+const SUPABASE_ANON_KEY = "sb_publishable_mpxGXi_3VqbjYSxcooUPEg_imEOyA3v";
+// ==========================================================
+</script>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f7f7f5;--card:#ffffff;--ink:#1f1f1f;--muted:#6b6b6b;--line:#e4e3df;--accent:#2f6fed;--accent-ink:#fff;--ns:#9a9a9a;--ip:#c99a3a;--dn:#5a9c74;--danger:#d64545;--shadow:0 1px 2px rgba(0,0,0,.06),0 4px 14px rgba(0,0,0,.05)}
+@media(prefers-color-scheme:dark){:root{--bg:#161616;--card:#222222;--ink:#ececec;--muted:#9c9c9c;--line:#333;--accent:#6b96ff;--accent-ink:#0b1a3d;--ns:#8a8a8a;--ip:#d1aa58;--dn:#79b893;--danger:#ff6b6b;--shadow:0 1px 2px rgba(0,0,0,.4)}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Inter,system-ui,-apple-system,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+.btn{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:7px 12px;font-weight:500}
+.btn:hover{border-color:var(--muted)}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.btn.danger{color:var(--danger)}
+.hidden{display:none!important}
+/* per-person colors: --pN is the strong color, --pNb its soft background */
+:root{--p0:#4f6f9f;--p0b:#e8edf4;--p1:#a1667a;--p1b:#f3e7eb;--p2:#5e8a72;--p2b:#e6eee9;--p3:#a97a52;--p3b:#f3ebe3;--p4:#7d6f9e;--p4b:#ebe8f1;--p5:#8c8750;--p5b:#eeede2;--p6:#5a8a95;--p6b:#e5eef0;--p7:#8a7568;--p7b:#efeae6}
+@media(prefers-color-scheme:dark){:root{--p0:#8ea6c9;--p0b:#242c38;--p1:#c493a3;--p1b:#352830;--p2:#8fb49e;--p2b:#243029;--p3:#c7a27f;--p3b:#352d25;--p4:#a89cc4;--p4b:#2c2836;--p5:#b5b07e;--p5b:#302f24;--p6:#8fb3bb;--p6b:#243034;--p7:#b39f92;--p7b:#322c28}}
+.who.c0{color:var(--p0)}.who.c1{color:var(--p1)}.who.c2{color:var(--p2)}.who.c3{color:var(--p3)}.who.c4{color:var(--p4)}.who.c5{color:var(--p5)}.who.c6{color:var(--p6)}.who.c7{color:var(--p7)}
+.who .av{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;font-size:11px;font-weight:700;color:#fff;background:var(--muted);flex:none}
+.who.c0 .av{background:var(--p0)}.who.c1 .av{background:var(--p1)}.who.c2 .av{background:var(--p2)}.who.c3 .av{background:var(--p3)}.who.c4 .av{background:var(--p4)}.who.c5 .av{background:var(--p5)}.who.c6 .av{background:var(--p6)}.who.c7 .av{background:var(--p7)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<!-- Header -->
+<style>
+header{display:flex;align-items:center;gap:12px;padding:16px 20px;border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:0;z-index:5;flex-wrap:wrap}
+header h1{font-size:18px;margin:0 12px 0 0;font-weight:700}
+.tabs{display:flex;gap:4px;background:var(--bg);padding:3px;border-radius:9px}
+.tabs button{border:0;background:transparent;padding:6px 12px;border-radius:7px;font-weight:500;color:var(--muted)}
+.tabs button.on{background:var(--card);color:var(--ink);box-shadow:var(--shadow)}
+.spacer{flex:1}
+#banner{padding:8px 20px;font-size:13px;background:#fff4d6;color:#5a4300;border-bottom:1px solid #f0d890}
+@media(prefers-color-scheme:dark){#banner{background:#3a2f12;color:#f5d98a;border-color:#5a4a1c}}
+</style>
+<header>
+  <h1>Team Tasks</h1>
+  <div class="tabs" id="tabs">
+    <button data-view="board" class="on">Board</button>
+    <button data-view="timeline">Timeline</button>
+    <button data-view="summaries">Summaries</button>
+  </div>
+  <div class="spacer"></div>
+  <select class="btn" id="whoFilter" title="Show tasks for"><option value="">Everyone</option></select>  <button class="btn" id="teamBtn">Team</button>
+  <button class="btn" id="signOutBtn" title="Sign out">Sign out</button>
+  <button class="btn primary" id="addBtn">+ Add task</button>
+</header>
+<div id="banner" class="hidden"></div>
+
+<!-- Board -->
+<style>
+#board{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;padding:20px;max-width:1200px;margin:0 auto}
+@media(max-width:760px){#board{grid-template-columns:1fr}}
+.col h2{font-size:16px;font-weight:700;letter-spacing:0;text-transform:none;color:var(--ink);margin:0 0 12px;padding:0 0 8px;display:flex;align-items:center;gap:10px;border-bottom:2px solid var(--ns)}
+.col[data-status="ip"] h2{border-bottom-color:var(--ip)}
+.col[data-status="dn"] h2{border-bottom-color:var(--dn)}
+.dot{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none}
+.dot.ns{background:var(--ns)}.dot.ip{background:var(--ip)}.dot.dn{background:var(--dn)}
+.count{font-weight:600;font-size:12px;color:var(--muted);background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:1px 8px;min-width:24px;text-align:center}
+.col[data-status="ns"] .count{color:var(--ns)}.col[data-status="ip"] .count{color:var(--ip)}.col[data-status="dn"] .count{color:var(--dn)}
+/* person/shared section headers stay quieter than the column header */
+.lane{font-size:12px}
+.lane .who{font-size:12px;font-weight:600}
+.lane .who .av{width:18px;height:18px;font-size:10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px;box-shadow:var(--shadow);cursor:pointer}
+.card:hover{border-color:var(--muted)}
+.card .t{font-weight:600;margin-bottom:6px;word-break:break-word}
+.card .m{font-size:13px;color:var(--muted);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.card .m .late{color:var(--danger);font-weight:500}
+.card{touch-action:pan-y;user-select:none;-webkit-user-select:none;border-left:4px solid var(--ns)}
+.card.st-ns{border-left-color:var(--ns)}
+.card.st-ip{border-left-color:var(--ip)}
+.card.st-dn{border-left-color:var(--dn)}
+.card.lift{opacity:.35}
+.ghost{position:fixed;z-index:50;pointer-events:none;margin:0;box-shadow:0 10px 24px rgba(0,0,0,.22);cursor:grabbing}
+body.dragging{cursor:grabbing}
+.col .list{min-height:60px;border-radius:10px;transition:background .15s}
+.col.over .list{background:var(--p0b);outline:2px dashed var(--accent);outline-offset:-2px}
+.col .list.dropping .card{pointer-events:none}
+.empty{color:var(--muted);font-size:13px;padding:16px;border:1px dashed var(--line);border-radius:10px;text-align:center}
+.pri{display:inline-block;font-size:11px;font-weight:600;padding:1px 7px;border-radius:5px;letter-spacing:.02em}
+.pri.high{color:#a8433f;background:#f6e3e1}.pri.medium{color:#8a6d2b;background:#f5ecd9}.pri.low{color:var(--muted);background:var(--bg);border:1px solid var(--line)}
+@media(prefers-color-scheme:dark){.pri.high{color:#e39490;background:#3d2422}.pri.medium{color:#d4b574;background:#3a3020}}
+.plist li .pri{flex:none}
+/* checklist on cards */
+.subs{margin-top:8px;border-top:1px solid var(--line);padding-top:6px}
+.subs .prog{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);margin-bottom:0;cursor:pointer;user-select:none}
+.subs .prog .chev{flex:none;display:inline-block;transition:transform .15s;font-size:10px}
+.subs.open .prog{margin-bottom:4px}
+.subs.open .prog .chev{transform:rotate(90deg)}
+.subs .items{display:none}
+.subs.open .items{display:block}
+.subs .prog .track{flex:1;height:4px;border-radius:2px;background:var(--line);overflow:hidden}
+.subs .prog .track i{display:block;height:100%;background:var(--dn)}
+label.sub{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:8px;width:100%;font-size:13px;font-weight:400;color:var(--ink);padding:2px 0;cursor:default;text-transform:none;letter-spacing:0}
+label.sub input{flex:none;width:15px;height:15px;margin:0;cursor:pointer;accent-color:var(--dn)}
+label.sub span{flex:1;min-width:0;text-align:left;overflow-wrap:anywhere;line-height:1.3}
+label.sub.done span{color:var(--muted);text-decoration:line-through}
+/* assignee picker */
+.who-picks{display:flex;flex-wrap:wrap;gap:6px}
+.who-picks label{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:4px 10px 4px 6px;cursor:pointer;font-size:13px;font-weight:500;color:var(--ink);text-transform:none;letter-spacing:0}
+.who-picks label.on{border-color:var(--ink);background:var(--card)}
+.who-picks label input{display:none}
+.who-picks .none{font-size:13px;color:var(--muted)}
+/* formatted description */
+.md{font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+.md p{margin:0 0 6px}.md p:last-child{margin-bottom:0}
+.md ul,.md ol{margin:0 0 6px;padding-left:20px}.md li{margin:1px 0}
+.md code{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:0 4px}
+.md a{color:var(--accent)}
+.md h4{margin:6px 0 2px;font-size:13px}
+#fNotesPreview{min-height:60px;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:8px 10px}
+.hint{font-size:11px;color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0}
+.tabs.mini button{padding:2px 8px;font-size:11px;text-transform:none;letter-spacing:0;font-weight:500}
+.desc{margin-top:8px;border-top:1px solid var(--line);padding-top:6px}
+.desc .dh{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);cursor:pointer;user-select:none}
+.desc .dh .chev{display:inline-block;font-size:10px;transition:transform .15s}
+.desc.open .dh .chev{transform:rotate(90deg)}
+.desc .md{display:none;margin-top:6px}
+.desc.open .md{display:block}
+/* checklist in the editor */
+.subs-edit .sub-row{display:flex;align-items:center;gap:8px;padding:3px 0}
+.subs-edit .sub-row input[type=checkbox]{flex:none;width:15px;height:15px;margin:0;accent-color:var(--dn)}
+.subs-edit .sub-row .stext{flex:1;min-width:0;border:1px solid transparent;background:transparent;border-radius:6px;padding:4px 6px;font-size:13px}
+.subs-edit .sub-row .stext:hover{border-color:var(--line)}
+.subs-edit .sub-row .stext:focus{border-color:var(--accent);background:var(--bg);outline:0}
+.subs-edit .sub-row.done .stext{color:var(--muted);text-decoration:line-through}
+.subs-edit .sub-row .ctl{flex:none;display:flex;gap:2px}
+.subs-edit .sub-row .ctl button{border:0;background:transparent;color:var(--muted);padding:2px 4px;font-size:11px;border-radius:4px}
+.subs-edit .sub-row .ctl button:hover:not(:disabled){color:var(--ink);background:var(--bg)}
+.subs-edit .sub-row .ctl button:disabled{opacity:.3;cursor:default}
+.subs-edit .sub-row .ctl [data-del]:hover{color:var(--danger)}
+.subs-edit .sub button{border:0;background:transparent;color:var(--muted);padding:0 4px;font-size:13px}
+.subs-edit .sub button:hover{color:var(--danger)}
+.sub-add{display:flex;gap:6px;margin-top:4px}
+.sub-add input{flex:1;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:7px 10px}
+.lane{display:flex;align-items:center;gap:8px;margin:14px 0 6px;padding-bottom:4px;border-bottom:1px solid var(--line)}
+.lane:first-child{margin-top:0}
+.lane .n{font-size:12px;color:var(--muted)}
+.lane.quiet{opacity:.6}
+.lane-empty{font-size:12px;color:var(--muted);padding:6px 2px 2px;font-style:italic}
+.who{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--muted)}
+#loading{text-align:center;color:var(--muted);padding:60px 20px}
+</style>
+<div id="loading">Loading tasks…</div>
+<main id="board" class="hidden">
+  <section class="col" data-status="ns"><h2><span class="dot ns"></span>Not started <span class="count"></span></h2><div class="list"></div></section>
+  <section class="col" data-status="ip"><h2><span class="dot ip"></span>In progress <span class="count"></span></h2><div class="list"></div></section>
+  <section class="col" data-status="dn"><h2><span class="dot dn"></span>Done <span class="count"></span><span class="spacer"></span><button class="btn" id="doneToggle" style="font-size:12px;padding:3px 8px;text-transform:none;letter-spacing:0"></button></h2><div class="list"></div><div class="empty hidden" id="doneNote" style="margin-top:4px"></div></section>
+</main>
+
+<!-- Timeline -->
+<style>
+#timeline{padding:20px;max-width:1200px;margin:0 auto}
+.tl-top{display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap}
+.tl-top .hint{color:var(--muted);font-size:13px}
+.tl-wrap{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:auto;box-shadow:var(--shadow)}
+.tl{position:relative;min-width:100%;display:grid;grid-template-columns:150px 1fr}
+.tl-left{position:sticky;left:0;background:var(--card);z-index:2;border-right:1px solid var(--line)}
+.tl-head{height:44px;border-bottom:1px solid var(--line);position:relative;background:var(--card)}
+.tl-head .wk{position:absolute;top:0;height:100%;border-left:1px solid var(--line);padding:4px 6px;font-size:11px;color:var(--muted);white-space:nowrap}
+.tl-head .wk b{display:block;color:var(--ink);font-weight:600;font-size:12px}
+.tl-grp{height:30px;line-height:30px;padding:0 10px;font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;background:var(--bg);border-bottom:1px solid var(--line)}
+.tl-row{height:38px;border-bottom:1px solid var(--line);position:relative}
+.tl-left .tl-row{padding:0 10px;font-size:13px;line-height:38px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar{position:absolute;top:7px;height:24px;border-radius:6px;color:#fff;font-size:12px;line-height:24px;padding:0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:grab;user-select:none;touch-action:none}
+.bar.ns{background:var(--ns)}.bar.ip{background:var(--ip)}.bar.dn{background:var(--dn);opacity:.4}
+.bar.dn:hover{opacity:.7}
+.who.shared{color:var(--ink)}.who.shared .av{background:var(--ink);color:var(--card)}
+.bar .h{position:absolute;top:0;bottom:0;width:8px;cursor:ew-resize}
+.bar .h.l{left:0}.bar .h.r{right:0}
+.today{position:absolute;top:0;bottom:0;width:2px;background:var(--danger);z-index:1;pointer-events:none}
+.wkline{position:absolute;top:0;bottom:0;border-left:1px solid var(--line);pointer-events:none}
+.tl-right{position:relative}
+</style>
+<main id="timeline" class="hidden">
+  <div class="tl-top">
+    <button class="btn" id="tlPrev">◀</button>
+    <button class="btn" id="tlToday">Today</button>
+    <button class="btn" id="tlNext">▶</button>
+    <span class="hint">Drag a bar to move it, drag its edges to change start/due. Click a bar to edit.</span>
+  </div>
+  <div class="tl-wrap"><div class="tl" id="tl"></div></div>
+</main>
+
+<!-- Modals -->
+<style>
+.ov{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;z-index:20;padding:16px}
+.dlg{background:var(--card);border-radius:12px;padding:20px;width:100%;max-width:460px;box-shadow:0 20px 60px rgba(0,0,0,.25);max-height:92vh;overflow:auto}
+.dlg h3{margin:0 0 14px;font-size:17px}
+.f{display:flex;flex-direction:column;gap:4px;margin-bottom:12px}
+.f label{font-size:12px;font-weight:600;color:var(--muted)}
+.f input,.f select,.f textarea{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:8px 10px;width:100%}
+.f textarea{min-height:60px;resize:vertical}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.dlg .foot{display:flex;gap:8px;justify-content:flex-end;margin-top:6px}
+.seg{display:flex;gap:6px}
+.seg button{flex:1;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:7px 4px;font-size:13px}
+.seg button.on{border-color:var(--ink);background:var(--card);font-weight:600}
+pre#sumText{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;max-height:50vh;overflow:auto}
+.weeknav{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.weeknav span{flex:1;font-weight:600}
+.err{color:var(--danger);font-size:13px;margin-bottom:8px}
+</style>
+<div class="ov hidden" id="authOv" style="background:var(--bg)">
+  <form class="dlg" id="authForm" style="max-width:380px">
+    <h3>Team Tasks</h3>
+    <p style="margin:0 0 14px;color:var(--muted);font-size:13px" id="authMsg">Enter your email and we'll send you a sign-in link. Only team members can get in.</p>
+    <div class="f"><label>Email</label><input type="email" id="authEmail" required placeholder="you@example.com" autocomplete="email"></div>
+    <div class="foot"><button type="submit" class="btn primary" id="authBtn" style="width:100%">Send sign-in link</button></div>
+    <div class="err hidden" id="authErr" style="margin-top:10px"></div>
+  </form>
+</div>
+
+<div class="ov hidden" id="taskOv">
+  <form class="dlg" id="taskForm">
+    <h3 id="taskTitle">New task</h3>
+    <div class="err hidden" id="taskErr"></div>
+    <div class="f"><label>Task</label><input id="fTitle" required maxlength="140" placeholder="What needs to get done?"></div>
+    <div class="f"><label>Status</label><div class="seg" id="fStatus">
+      <button type="button" data-s="ns">Not started</button><button type="button" data-s="ip">In progress</button><button type="button" data-s="dn">Done</button>
+    </div></div>
+    <div class="f"><label>Assigned to <span class="hint" style="display:inline">(pick one or more)</span></label><div id="fWho" class="who-picks"></div></div>
+    <div class="f"><label>Priority</label><div class="seg" id="fPri">
+      <button type="button" data-p="low">Low</button><button type="button" data-p="medium">Medium</button><button type="button" data-p="high">High</button>
+    </div></div>
+    <div class="row">
+      <div class="f"><label>Start</label><input type="date" id="fStart" required></div>
+      <div class="f"><label>Due</label><input type="date" id="fDue" required></div>
+    </div>
+    <div class="f"><label>Checklist (optional)</label>
+      <div id="fSubs" class="subs-edit"></div>
+      <div class="sub-add"><input id="fSubNew" maxlength="140" placeholder="Add a step and press Enter"><button type="button" class="btn" id="fSubAdd">Add</button></div>
+    </div>
+    <div class="f"><label style="display:flex;align-items:center;gap:8px">Description (optional)<span class="spacer"></span>
+        <span class="tabs mini" id="descMode"><button type="button" data-m="write" class="on">Write</button><button type="button" data-m="preview">Preview</button></span></label>
+      <textarea id="fNotes" maxlength="4000" rows="6" placeholder="Details, links, context…"></textarea>
+      <div id="fNotesPreview" class="md hidden"></div>
+      <div class="hint">**bold**, *italic*, `code`, lines starting with - or 1. for lists, [text](https://link) or paste a link.</div>
+    </div>
+    <div class="foot">
+      <button type="button" class="btn danger hidden" id="fDelete">Delete</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn" id="fCancel">Cancel</button>
+      <button type="submit" class="btn primary">Save</button>
+    </div>
+  </form>
+</div>
+
+<div class="ov hidden" id="teamOv">
+  <form class="dlg" id="teamForm">
+    <h3>Team members</h3>
+    <p style="margin:0 0 12px;color:var(--muted);font-size:13px">One person per line as <b>Name, email</b> (the email they sign in with). Order here sets each person\u2019s color. Only the owner can change this list.</p>
+    <div id="teamPreview" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"></div>
+    <div class="f"><textarea id="teamNames" rows="6" placeholder="Alice, alice@example.com&#10;Bob, bob@example.com"></textarea></div>
+    <div class="foot"><button type="button" class="btn" id="teamCancel">Cancel</button><button type="submit" class="btn primary">Save</button></div>
+  </form>
+</div>
+
+<!-- Summaries -->
+<style>
+#summaries{padding:20px;max-width:900px;margin:0 auto}
+.sum-top{display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap;color:var(--muted);font-size:13px}
+.wk-card{background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);margin-bottom:16px;overflow:hidden}
+.wk-card.cur{border-color:var(--accent)}
+.wk-head{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.wk-head h2{margin:0;font-size:16px;flex:1}
+.wk-head .pill{font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--accent);color:var(--accent-ink)}
+.wk-head .stats{font-size:13px;color:var(--muted)}
+.person{display:grid;grid-template-columns:160px 1fr 1fr;gap:0;border-bottom:1px solid var(--line)}
+.person:last-child{border-bottom:0}
+.pname{padding:14px 18px;display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap}
+.pname .who{font-size:14px;line-height:26px}
+.pname .who .av{width:24px;height:24px;font-size:12px}
+.pname .pc{font-size:12px;color:var(--muted);line-height:26px}
+.plist{padding:14px 18px}
+.plist + .plist{border-left:1px solid var(--line)}
+@media(max-width:820px){
+  .person{grid-template-columns:1fr 1fr}
+  .pname{grid-column:1/-1;padding-bottom:0}
+  .plist{padding-top:8px}
+}
+@media(max-width:520px){
+  .person{grid-template-columns:1fr}
+  .plist + .plist{border-left:0;padding-top:0}
+}
+.plist h4{margin:0 0 6px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.plist ul{list-style:none;margin:0;padding:0}
+.plist li{font-size:14px;padding:3px 0;display:flex;gap:8px;align-items:baseline}
+.plist li .ic{flex:none;width:16px;text-align:center;font-size:13px}
+.plist li .ic.ok{color:var(--dn)}.plist li .ic.ip{color:var(--ip)}.plist li .ic.ns{color:var(--ns)}.plist li .ic.late{color:var(--danger)}
+.plist li .tt{flex:1;min-width:0;overflow-wrap:anywhere}
+.plist li .d{flex:none;font-size:12px;color:var(--muted);white-space:nowrap}
+.plist li .d.late{color:var(--danger)}
+.plist .none{color:var(--muted);font-size:13px;padding:3px 0}
+.wk-empty{padding:16px 18px;color:var(--muted);font-size:13px}
+/* whole-team view */
+.team-lists{display:grid;grid-template-columns:1fr 1fr}
+@media(max-width:620px){.team-lists{grid-template-columns:1fr}.team-lists .plist + .plist{border-left:0;padding-top:0}}
+.team-lists .plist li .who{flex:none;font-size:12px}
+.team-lists .plist li .who .av{width:18px;height:18px;font-size:10px}
+#teamPreview{gap:14px}
+.wk-notes{padding:14px 18px;border-top:1px solid var(--line);background:var(--bg)}
+.wk-notes h3{margin:0 0 10px;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.note{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:14px}
+.note .nh{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--muted);margin-bottom:3px}
+.note .nh b{color:var(--ink)}
+.note .nh .tag{padding:0 6px;border-radius:999px;font-weight:600;font-size:11px}
+.note .nh .tag.issue{background:#ffe3e3;color:#9b1c1c}
+.note .nh .tag.note{background:var(--bg);border:1px solid var(--line)}
+@media(prefers-color-scheme:dark){.note .nh .tag.issue{background:#4a1d1d;color:#ff9c9c}}
+.note .nh button{margin-left:auto;border:0;background:transparent;color:var(--muted);font-size:12px;padding:0 4px}
+.note .nh button:hover{color:var(--danger)}
+.note p{margin:0;white-space:pre-wrap;word-break:break-word}
+.note-form{display:grid;grid-template-columns:auto auto 1fr auto;gap:8px;align-items:start}
+@media(max-width:700px){.note-form{grid-template-columns:1fr 1fr;}.note-form textarea{grid-column:1/-1}}
+.note-form select,.note-form textarea{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:7px 9px}
+.note-form textarea{min-height:38px;resize:vertical}
+</style>
+<main id="summaries" class="hidden">
+  <div class="sum-top">
+    <div class="tabs" id="sumMode"><button data-mode="team" class="on">Whole team</button><button data-mode="person">By person</button></div>
+    <span>Newest week first. "Finished" is based on when each task was marked done.</span>
+    <span class="spacer"></span>
+    <label><input type="checkbox" id="showEmpty"> Show empty weeks</label>
+  </div>
+  <div id="sumList"></div>
+</main>
+
+<script>
+(() => {
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const STATUS = {ns:'Not started', ip:'In progress', dn:'Done'};
+const DAY = 86400000;
+const pad = n => String(n).padStart(2,'0');
+const iso = d => d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const parse = s => { const [y,m,d] = (s||'').split('-').map(Number); return new Date(y, m-1, d); };
+const todayStr = iso(new Date());
+const fmt = s => { const d = parse(s); return isNaN(d) ? '' : d.toLocaleDateString(undefined,{month:'short',day:'numeric'}); };
+const addDays = (s,n) => iso(new Date(parse(s).getTime()+n*DAY));
+const diffDays = (a,b) => Math.round((parse(b)-parse(a))/DAY);
+
+// Tiny formatter: escapes everything first, then allows **bold**, *italic*, `code`, lists, headings and https links.
+function inlineMd(s){
+  let h = esc(s);
+  h = h.replace(/`([^`]+)`/g, '<code>$1</code>');
+  h = h.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+  h = h.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1<i>$2</i>');
+  h = h.replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  h = h.replace(/(^|[\s(])(https:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+  return h;
+}
+function renderMd(text){
+  const lines = String(text||'').replace(/\r/g,'').split('\n');
+  let out = '', list = null, para = [];
+  const flushPara = () => { if (para.length){ out += '<p>'+para.map(inlineMd).join('<br>')+'</p>'; para = []; } };
+  const flushList = () => { if (list){ out += '</'+list+'>'; list = null; } };
+  lines.forEach(l => {
+    const ul = /^\s*[-*•]\s+(.*)/.exec(l), ol = /^\s*\d+[.)]\s+(.*)/.exec(l), hd = /^#{1,3}\s+(.*)/.exec(l);
+    if (ul || ol){
+      flushPara(); const kind = ul ? 'ul' : 'ol';
+      if (list !== kind){ flushList(); list = kind; out += '<'+kind+'>'; }
+      out += '<li>'+inlineMd((ul||ol)[1])+'</li>';
+    } else if (hd){ flushPara(); flushList(); out += '<h4>'+inlineMd(hd[1])+'</h4>'; }
+    else if (!l.trim()){ flushPara(); flushList(); }
+    else { flushList(); para.push(l); }
+  });
+  flushPara(); flushList();
+  return out;
+}
+
+// ---------- state ----------
+let db = null, tasksCol = null, teamDoc = null, notesCol = null;
+let tasks = {};                 // id -> task
+let notes = {};                 // id -> note {id, week, who, kind, text, at}
+let team = [];                  // names
+let view = 'board';
+let loaded = false;
+let tlAnchor = null;            // first Monday shown on the timeline
+let noteDrafts = {};            // week -> {who, kind, text} kept while re-rendering
+// Each team member gets a color by their position in the Team list; unknown names get none.
+function cIdx(name){ const i = team.indexOf(name); return i < 0 ? -1 : i % 8; }
+function cClass(name){ const i = cIdx(name); return i < 0 ? '' : ' c'+i; }
+function cVar(name){ const i = cIdx(name); return i < 0 ? 'var(--muted)' : 'var(--p'+i+')'; }
+// A task can have several assignees (t.whos); older tasks have a single t.who.
+function assignees(t){ return Array.isArray(t.whos) && t.whos.length ? t.whos : (t.who ? [t.who] : []); }
+function hasPerson(t, p){ const a = assignees(t); return p==='Unassigned' ? !a.length : a.includes(p); }
+function namesOf(t){ const a = assignees(t); return a.length ? a.join(', ') : 'Unassigned'; }
+function whoPills(t){ const a = assignees(t); return a.length ? a.map(whoPill).join('') : whoPill(''); }
+function peopleIn(list){ const p = [...team]; list.forEach(t => assignees(t).forEach(w => { if (!p.includes(w)) p.push(w); })); if (list.some(t => !assignees(t).length)) p.push('Unassigned'); return p; }
+// Board/timeline grouping when viewing everyone: shared tasks (2+ people) sit once in a "Shared" group,
+// each person's group holds only tasks that are solely theirs. With a person filter, hasPerson() is used instead.
+const SHARED = 'Shared';
+function groupOf(t){ const a = assignees(t); return a.length > 1 ? SHARED : (a[0] || 'Unassigned'); }
+function groupsIn(list){ const g = list.some(t => assignees(t).length > 1) ? [SHARED] : []; return g.concat(peopleIn(list)); }
+function groupHead(g){ return g===SHARED ? '<span class="who shared"><span class="av">⇄</span>Shared</span>' : whoPill(g==='Unassigned' ? '' : g); }
+function whoPill(name){
+  const n = name || 'Unassigned';
+  const initial = name ? [...n.trim()][0].toUpperCase() : '?';
+  return `<span class="who${cClass(name)}"><span class="av">${esc(initial)}</span>${esc(n)}</span>`;
+}
+const DONE_DAYS = 7;            // done tasks older than this leave the board (they stay in Summaries)
+let showAllDone = false;
+let whoFilter = '';             // '' = everyone, else a team member's name (remembered per browser)
+try { whoFilter = localStorage.getItem('tasks.whoFilter') || ''; } catch(e){}
+
+// ---------- data layer (Supabase) ----------
+function uid(){ return 't'+Date.now().toString(36)+Math.random().toString(36).slice(2,7); }
+let sb = null, me = null, teamRows = [];
+function showBanner(msg){ const b=$('#banner'); b.textContent=msg; b.classList.remove('hidden'); }
+function hideBanner(){ $('#banner').classList.add('hidden'); }
+function doneLoading(){ if(loaded) return; loaded=true; $('#loading').classList.add('hidden'); render(); }
+function fail(what, e){ const m = (e && (e.message||e.details)) || String(e||''); showBanner(`Could not ${what}: ${m}`); console.error(what, e); }
+
+async function saveTask(t){
+  tasks[t.id] = t; render();
+  const {error} = await sb.from('tasks').upsert({id: t.id, data: t, updated_at: new Date().toISOString()});
+  if (error) fail('save task', error);
+}
+async function removeTask(id){
+  delete tasks[id]; render();
+  const {error} = await sb.from('tasks').delete().eq('id', id);
+  if (error) fail('delete task', error);
+}
+async function saveNote(n){
+  notes[n.id] = n; render();
+  const {error} = await sb.from('notes').upsert({id: n.id, data: n, updated_at: new Date().toISOString()});
+  if (error) fail('save note', error);
+}
+async function removeNote(id){
+  delete notes[id]; render();
+  const {error} = await sb.from('notes').delete().eq('id', id);
+  if (error) fail('delete note', error);
+}
+// rows: [{name, email}] in display order. Owner only (enforced by the database policies).
+async function saveTeam(rows){
+  const keep = rows.map(r => r.email.toLowerCase());
+  const up = rows.map((r,i) => ({email: r.email.toLowerCase(), name: r.name, sort: i}));
+  let res = await sb.from('team').upsert(up, {onConflict: 'email'});
+  if (res.error) return showBanner('Only the dashboard owner can add or remove team members — your change was not saved.');
+  const gone = teamRows.filter(r => !keep.includes(r.email.toLowerCase())).map(r => r.email);
+  if (gone.length){ res = await sb.from('team').delete().in('email', gone); if (res.error) fail('remove team members', res.error); }
+  await loadTeam();
+}
+
+async function loadTeam(){
+  const {data, error} = await sb.from('team').select('email,name,sort').order('sort');
+  if (error) { fail('load team', error); return false; }
+  teamRows = data || [];
+  team = teamRows.map(r => r.name);
+  const mine = teamRows.find(r => r.email.toLowerCase() === (me.email||'').toLowerCase());
+  me.name = mine ? mine.name : null;
+  if (loaded) render();
+  return true;
+}
+async function loadTasks(){
+  const {data, error} = await sb.from('tasks').select('id,data');
+  if (error) { fail('load tasks', error); return; }
+  const next = {}; (data||[]).forEach(r => { if (r.data && r.data.id) next[r.data.id] = r.data; });
+  tasks = next; if (loaded) render();
+}
+async function loadNotes(){
+  const {data, error} = await sb.from('notes').select('id,data');
+  if (error) { fail('load notes', error); return; }
+  const next = {}; (data||[]).forEach(r => { if (r.data && r.data.id && r.data.week) next[r.data.id] = r.data; });
+  notes = next; if (loaded) render();
+}
+
+let channel = null;
+async function loadAll(){
+  hideBanner();
+  const ok = await loadTeam();
+  if (!ok) return;
+  if (!team.length && !isOwner()){
+    showBanner('Your email isn’t on the team list yet. Ask the dashboard owner to add you.');
+  }
+  await Promise.all([loadTasks(), loadNotes()]);
+  // Default the person filter to yourself the first time you open it.
+  try { if (localStorage.getItem('tasks.whoFilter') === null && me.name) { whoFilter = me.name; localStorage.setItem('tasks.whoFilter', whoFilter); } } catch(e){}
+  doneLoading();
+  // Live updates: refetch a table whenever any row in it changes.
+  if (channel) sb.removeChannel(channel);
+  channel = sb.channel('dashboard')
+    .on('postgres_changes', {event:'*', schema:'public', table:'tasks'}, () => loadTasks())
+    .on('postgres_changes', {event:'*', schema:'public', table:'notes'}, () => loadNotes())
+    .on('postgres_changes', {event:'*', schema:'public', table:'team'},  () => loadTeam())
+    .subscribe();
+}
+function isOwner(){ return !!(me && me.email && OWNER_EMAIL && me.email.toLowerCase() === OWNER_EMAIL.toLowerCase()); }
+let OWNER_EMAIL = '';
+
+function showAuth(show){ $('#authOv').classList.toggle('hidden', !show); $('#loading').classList.toggle('hidden', show); }
+async function init(){
+  if (!SUPABASE_URL || SUPABASE_URL.startsWith('PASTE') || !SUPABASE_ANON_KEY || SUPABASE_ANON_KEY.startsWith('PASTE')){
+    $('#loading').textContent = 'Setup needed: open index.html and paste your Supabase project URL and anon key at the top (see README).';
+    return;
+  }
+  sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  // Learn the owner email from the database (set in schema.sql), so the page can label the Team button.
+  try { const {data} = await sb.rpc('owner_email'); if (typeof data === 'string') OWNER_EMAIL = data; } catch(e){}
+  const {data:{session}} = await sb.auth.getSession();
+  if (session) onSignedIn(session); else showAuth(true);
+  sb.auth.onAuthStateChange((event, s) => {
+    if (event === 'SIGNED_IN' && s && !me) onSignedIn(s);
+    if (event === 'SIGNED_OUT'){ me = null; loaded = false; tasks = {}; notes = {}; team = []; showAuth(true); }
+  });
+}
+function onSignedIn(session){
+  me = {email: session.user.email || '', name: null};
+  showAuth(false);
+  $('#teamBtn').title = isOwner() ? 'Edit team (you are the owner)' : 'Team list (owner only)';
+  loadAll();
+}
+$('#authForm').onsubmit = async e => {
+  e.preventDefault();
+  const email = $('#authEmail').value.trim(); if (!email) return;
+  const btn = $('#authBtn'), err = $('#authErr'); err.classList.add('hidden');
+  btn.disabled = true; btn.textContent = 'Sending…';
+  const {error} = await sb.auth.signInWithOtp({email, options:{emailRedirectTo: location.origin + location.pathname}});
+  btn.disabled = false;
+  if (error){ btn.textContent = 'Send sign-in link'; err.textContent = error.message; err.classList.remove('hidden'); return; }
+  btn.textContent = 'Link sent — check your email';
+  $('#authMsg').textContent = 'Open the link in the email on this device and you’ll be signed in. (It can take a minute to arrive.)';
+};
+$('#signOutBtn').onclick = async () => { await sb.auth.signOut(); };
+
+// ---------- rendering ----------
+const PRI = {high:0, medium:1, normal:1, low:2};
+const priOf = t => (t.priority==='high' || t.priority==='low') ? t.priority : 'medium';
+const priRank = t => PRI[priOf(t)];
+function priTag(t){ const p = priOf(t); return `<span class="pri ${p}">${p[0].toUpperCase()+p.slice(1)}</span>`; }
+function subsProg(t){ const s = Array.isArray(t.subs) ? t.subs : []; return s.length ? ` <span style="color:var(--muted);font-size:12px">(${s.filter(x=>x.done).length}/${s.length})</span>` : ''; }
+function sorted(){
+  // High priority first, then by due date, then title.
+  return Object.values(tasks).sort((a,b) => priRank(a)-priRank(b) || (a.due||'').localeCompare(b.due||'') || (a.title||'').localeCompare(b.title||''));
+}
+function visible(){ return whoFilter ? sorted().filter(t => hasPerson(t, whoFilter)) : sorted(); }
+function syncWhoFilter(){
+  const sel = $('#whoFilter');
+  if (whoFilter && !team.includes(whoFilter)) whoFilter = '';   // filtered person was removed from the team
+  sel.innerHTML = '<option value="">Everyone</option>' + team.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+  sel.value = whoFilter;
+  sel.style.fontWeight = whoFilter ? '600' : '500';
+  sel.style.color = whoFilter ? cVar(whoFilter) : '';
+  sel.style.borderColor = whoFilter ? cVar(whoFilter) : '';
+}
+function render(){
+  if (!loaded) return;
+  if (drag.active){ drag.pendingRender = true; return; }   // redraw after the drop instead
+  syncWhoFilter();
+  $('#board').classList.toggle('hidden', view!=='board');
+  $('#timeline').classList.toggle('hidden', view!=='timeline');
+  $('#summaries').classList.toggle('hidden', view!=='summaries');
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.view===view));
+  if (view==='board') renderBoard(); else if (view==='timeline') renderTimeline(); else renderSummaries();
+}
+// Which cards have their checklist expanded (remembered per browser; collapsed by default).
+let openSubs = new Set();
+try { openSubs = new Set(JSON.parse(localStorage.getItem('tasks.openSubs')||'[]')); } catch(e){}
+function toggleSubs(id, el){
+  if (openSubs.has(id)) openSubs.delete(id); else openSubs.add(id);
+  el.classList.toggle('open', openSubs.has(id));
+  try { localStorage.setItem('tasks.openSubs', JSON.stringify([...openSubs])); } catch(e){}
+}
+function subsHtml(t){
+  const subs = Array.isArray(t.subs) ? t.subs : [];
+  if (!subs.length) return '';
+  const done = subs.filter(s => s.done).length;
+  return `<div class="subs${openSubs.has(t.id)?' open':''}">
+    <div class="prog" title="Show or hide checklist"><span class="chev">▶</span><span>${done}/${subs.length} steps</span><span class="track"><i style="width:${Math.round(done/subs.length*100)}%"></i></span></div>
+    <div class="items">${subs.map(s => `<label class="sub${s.done?' done':''}"><input type="checkbox" data-sub="${esc(s.id)}"${s.done?' checked':''}><span>${esc(s.text)}</span></label>`).join('')}</div>
+  </div>`;
+}
+function renderBoard(){
+  const list = visible();
+  // Everyone view: a "Shared" section first (tasks with 2+ people), then a section per person for tasks solely theirs.
+  const people = whoFilter ? [whoFilter] : groupsIn(list);
+  document.querySelectorAll('#board .col').forEach(col => {
+    const st = col.dataset.status;
+    let items = list.filter(t => t.status===st);
+    if (st==='dn'){
+      const cutoff = addDays(todayStr, -DONE_DAYS);
+      const recent = items.filter(t => (t.doneAt||t.updatedAt||'') >= cutoff);
+      const older = items.length - recent.length;
+      items = items.sort((a,b) => (b.doneAt||'').localeCompare(a.doneAt||''));   // newest finished first
+      if (!showAllDone) items = recent;
+      const tg = $('#doneToggle'), note = $('#doneNote');
+      tg.classList.toggle('hidden', older===0);
+      tg.textContent = showAllDone ? 'Show recent only' : 'Show all ('+(recent.length+older)+')';
+      note.classList.toggle('hidden', showAllDone || older===0);
+      note.textContent = older+' older done task'+(older===1?'':'s')+' filed in Summaries';
+    }
+    col.querySelector('.count').textContent = items.length;
+    const box = col.querySelector('.list');
+    box.innerHTML = '';
+    // Filtered to one person, or no team set up yet: a plain empty state when the column is empty.
+    if (!items.length && (whoFilter || !team.length)) { box.innerHTML = '<div class="empty">'+(whoFilter ? 'No tasks for '+esc(whoFilter) : (st==='dn' ? 'Nothing finished in the last '+DONE_DAYS+' days' : 'Nothing here'))+'</div>'; return; }
+    // Sections with tasks first (in team order), then the empty team-member sections underneath.
+    const sections = people.map(p => ({p, mine: items.filter(t => whoFilter ? hasPerson(t, p) : groupOf(t)===p)}));
+    [...sections.filter(s => s.mine.length), ...sections.filter(s => !s.mine.length)].forEach(({p, mine}) => {
+      // Everyone view: every team member always gets a section; Shared/Unassigned/others only when they have tasks.
+      if (!mine.length && (whoFilter || !team.includes(p))) return;
+      if (!whoFilter){ const h = document.createElement('div'); h.className='lane'+(mine.length?'':' quiet'); h.innerHTML = groupHead(p)+'<span class="n">'+mine.length+'</span>'; box.appendChild(h); }
+      if (!mine.length){ const e = document.createElement('div'); e.className='lane-empty'; e.textContent = st==='dn' ? 'Nothing recently' : 'None'; box.appendChild(e); }
+      mine.forEach(t => addCard(t));
+    });
+    function addCard(t){
+      const late = st!=='dn' && t.due && t.due < todayStr;
+      const c = document.createElement('div');
+      c.className = 'card st-'+st;
+      c.innerHTML = `<div class="t">${esc(t.title)}</div>
+        <div class="m" style="justify-content:flex-start;gap:10px">${whoPills(t)}</div>
+        <div class="m" style="margin-top:5px">${priTag(t)}</div>
+        <div class="m" style="margin-top:6px"><span class="${late?'late':''}">${late?'Overdue · ':''}${esc(fmt(t.start))} → ${esc(fmt(t.due))}</span>${st==='dn' ? '<span style="color:var(--dn)">✓ Done '+esc(fmt(t.doneAt||t.updatedAt))+'</span>' : ''}</div>
+        ${(t.notes||'').trim() ? `<div class="desc${openSubs.has('d:'+t.id)?' open':''}"><div class="dh"><span class="chev">▶</span><span>Description</span></div><div class="md">${renderMd(t.notes)}</div></div>` : ''}
+        ${subsHtml(t)}`;
+      const prog = c.querySelector('.subs .prog');
+      if (prog) prog.addEventListener('click', e => { e.stopPropagation(); toggleSubs(t.id, c.querySelector('.subs')); });
+      const dh = c.querySelector('.desc .dh');
+      if (dh) dh.addEventListener('click', e => { e.stopPropagation(); toggleSubs('d:'+t.id, c.querySelector('.desc')); });
+      c.querySelectorAll('.sub input').forEach(cb => cb.addEventListener('change', () => {
+        const subs = (t.subs||[]).map(s => s.id===cb.dataset.sub ? {...s, done: cb.checked} : s);
+        saveTask({...t, subs, updatedAt: todayStr});
+      }));
+      attachCardDrag(c, t);
+      box.appendChild(c);
+    }
+  });
+}
+
+// Board drag & drop: mouse drags right away; on touch, press and hold ~300 ms first so scrolling still works.
+function setStatusOf(t, ns){
+  if (ns===t.status) return;
+  saveTask({...t, status:ns, doneAt: ns==='dn' ? (t.doneAt||todayStr) : null, updatedAt: todayStr});
+}
+// One drag at a time, tracked at page level so a board redraw mid-drag can't strand it.
+const drag = {task:null, card:null, ghost:null, pid:null, x0:0, y0:0, dx:0, dy:0, armed:false, active:false, hold:null, over:null, pendingRender:false};
+function dragReset(){
+  clearTimeout(drag.hold);
+  if (drag.ghost) drag.ghost.remove();
+  if (drag.card) drag.card.classList.remove('lift');
+  document.querySelectorAll('#board .col.over').forEach(c => c.classList.remove('over'));
+  document.body.classList.remove('dragging');
+  const rerender = drag.pendingRender;
+  Object.assign(drag, {task:null, card:null, ghost:null, pid:null, armed:false, active:false, hold:null, over:null, pendingRender:false});
+  if (rerender) render();
+}
+function dragStart(e){
+  const r = drag.card.getBoundingClientRect();
+  drag.dx = drag.x0 - r.left; drag.dy = drag.y0 - r.top;      // keep the grab point under the pointer
+  const g = drag.card.cloneNode(true); g.classList.add('ghost'); g.style.width = r.width+'px';
+  document.body.appendChild(g); drag.ghost = g;
+  drag.card.classList.add('lift'); document.body.classList.add('dragging');
+  drag.active = true;
+  dragMove(e);
+}
+function dragMove(e){
+  const g = drag.ghost; if (!g) return;
+  g.style.left = (e.clientX - drag.dx)+'px'; g.style.top = (e.clientY - drag.dy)+'px';
+  g.style.visibility = 'hidden';
+  const el = document.elementFromPoint(e.clientX, e.clientY);
+  g.style.visibility = '';
+  const col = el && el.closest ? el.closest('#board .col') : null;
+  if (col !== drag.over){
+    document.querySelectorAll('#board .col.over').forEach(c => c.classList.remove('over'));
+    drag.over = col; if (col) col.classList.add('over');
+  }
+}
+function attachCardDrag(card, t){
+  card.addEventListener('pointerdown', e => {
+    if (e.target.closest && e.target.closest('.sub, .subs .prog, .desc')) return;   // checklist/description: don't drag or open
+    if (drag.pid !== null || (e.button !== undefined && e.button !== 0)) return;
+    Object.assign(drag, {task:t, card, pid:e.pointerId, x0:e.clientX, y0:e.clientY, active:false, over:null});
+    if (e.pointerType === 'mouse') drag.armed = true;
+    else { drag.armed = false; drag.hold = setTimeout(() => { drag.armed = true; dragStart(e); }, 300); }
+  });
+}
+window.addEventListener('pointermove', e => {
+  if (drag.pid === null || e.pointerId !== drag.pid) return;
+  const moved = Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > 6;
+  if (!drag.armed){ if (moved) dragReset(); return; }              // touch: it was a scroll, not a hold
+  if (!drag.active){ if (!moved) return; dragStart(e); }
+  dragMove(e);
+});
+window.addEventListener('pointerup', e => {
+  if (drag.pid === null || e.pointerId !== drag.pid) return;
+  const t = drag.task, wasActive = drag.active, target = drag.over;
+  dragReset();
+  if (wasActive){ if (target) setStatusOf(t, target.dataset.status); }
+  else openTask(t.id);
+});
+window.addEventListener('pointercancel', e => { if (drag.pid !== null && e.pointerId === drag.pid) dragReset(); });
+window.addEventListener('blur', () => { if (drag.pid !== null) dragReset(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && drag.pid !== null) dragReset(); });
+// While a touch drag is active, stop the page from scrolling (which would cancel the drag).
+document.addEventListener('touchmove', e => { if (drag.active) e.preventDefault(); }, {passive:false});
+
+// Timeline
+function monday(s){ const d=parse(s); const day=(d.getDay()+6)%7; return iso(new Date(d.getTime()-day*DAY)); }
+const PX = 22; // px per day
+function renderTimeline(){
+  const list = visible();
+  if (!tlAnchor) tlAnchor = addDays(monday(todayStr), -7);
+  const weeks = 8, days = weeks*7;
+  const end = addDays(tlAnchor, days);
+  const tl = $('#tl'); tl.innerHTML = '';
+  const left = document.createElement('div'); left.className='tl-left';
+  const right = document.createElement('div'); right.className='tl-right'; right.style.width = (days*PX)+'px';
+  left.innerHTML = '<div class="tl-head"></div>';
+  const head = document.createElement('div'); head.className='tl-head';
+  for (let w=0; w<weeks; w++){
+    const ws = addDays(tlAnchor, w*7);
+    const el = document.createElement('div'); el.className='wk'; el.style.left=(w*7*PX)+'px'; el.style.width=(7*PX)+'px';
+    el.innerHTML = `<b>${esc(fmt(ws))}</b>Week of`;
+    head.appendChild(el);
+  }
+  right.appendChild(head);
+  const body = document.createElement('div'); body.style.position='relative';
+  for (let w=1; w<weeks; w++){ const l=document.createElement('div'); l.className='wkline'; l.style.left=(w*7*PX)+'px'; body.appendChild(l); }
+  const tOff = diffDays(tlAnchor, todayStr);
+  if (tOff>=0 && tOff<days){ const t=document.createElement('div'); t.className='today'; t.style.left=(tOff*PX+PX/2)+'px'; body.appendChild(t); }
+
+  const groups = whoFilter ? [whoFilter] : groupsIn(list);
+  let any = false;
+  groups.forEach(name => {
+    const items = list.filter(t => whoFilter ? hasPerson(t, name) : groupOf(t)===name);
+    if (!items.length && !team.includes(name) && name!==whoFilter) return;
+    const g = document.createElement('div'); g.className='tl-grp'; g.textContent=name; g.style.color = name===SHARED ? 'var(--ink)' : cVar(name); left.appendChild(g);
+    const gr = document.createElement('div'); gr.className='tl-grp'; body.appendChild(gr);
+    if (!items.length){ const r=document.createElement('div'); r.className='tl-row'; r.style.color='var(--muted)'; r.textContent='No tasks'; left.appendChild(r); const rr=document.createElement('div'); rr.className='tl-row'; body.appendChild(rr); return; }
+    items.forEach(t => {
+      any = true;
+      const r = document.createElement('div'); r.className='tl-row'; r.textContent=t.title; r.title=t.title; left.appendChild(r);
+      const rr = document.createElement('div'); rr.className='tl-row';
+      const s = diffDays(tlAnchor, t.start||t.due), e = diffDays(tlAnchor, t.due||t.start);
+      const a = Math.max(0, Math.min(s, e)), b = Math.min(days-1, Math.max(s, e));
+      if (b >= 0 && a <= days-1){
+        const bar = document.createElement('div'); bar.className='bar '+t.status;
+        bar.style.left=(a*PX)+'px'; bar.style.width=((b-a+1)*PX-2)+'px';
+        bar.textContent = t.title; bar.title = `${t.title}: ${fmt(t.start)} → ${fmt(t.due)}`;
+        bar.innerHTML = `<span class="h l"></span>${esc(t.title)}<span class="h r"></span>`;
+        attachDrag(bar, t);
+        rr.appendChild(bar);
+      }
+      body.appendChild(rr);
+    });
+  });
+  if (!any && !team.length){ const r=document.createElement('div'); r.className='tl-row'; r.style.color='var(--muted)'; r.textContent='No tasks yet'; left.appendChild(r); const rr=document.createElement('div'); rr.className='tl-row'; body.appendChild(rr); }
+  right.appendChild(body);
+  tl.appendChild(left); tl.appendChild(right);
+}
+function attachDrag(bar, t){
+  let mode=null, x0=0, s0=t.start, d0=t.due, moved=false, ns=s0, nd=d0;
+  bar.addEventListener('pointerdown', e => {
+    mode = e.target.classList.contains('h') ? (e.target.classList.contains('l')?'l':'r') : 'm';
+    x0 = e.clientX; moved=false; ns=s0; nd=d0;
+    bar.setPointerCapture(e.pointerId); e.preventDefault();
+  });
+  bar.addEventListener('pointermove', e => {
+    if (!mode) return;
+    const dd = Math.round((e.clientX-x0)/PX);
+    if (dd!==0) moved = true;
+    if (mode==='m'){ ns=addDays(s0,dd); nd=addDays(d0,dd); }
+    else if (mode==='l'){ ns=addDays(s0,dd); if (ns>nd) ns=nd; }
+    else { nd=addDays(d0,dd); if (nd<ns) nd=ns; }
+    const a=diffDays(tlAnchor,ns), b=diffDays(tlAnchor,nd);
+    bar.style.left=(a*PX)+'px'; bar.style.width=((b-a+1)*PX-2)+'px';
+  });
+  const up = e => {
+    if (!mode) return; const m=mode; mode=null;
+    if (moved){ if (ns!==t.start || nd!==t.due) saveTask({...t, start:ns, due:nd, updatedAt: todayStr}); }
+    else if (m==='m') openTask(t.id);
+  };
+  bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
+}
+$('#tlPrev').onclick = () => { tlAnchor = addDays(tlAnchor,-7); render(); };
+$('#tlNext').onclick = () => { tlAnchor = addDays(tlAnchor,7); render(); };
+$('#tlToday').onclick = () => { tlAnchor = addDays(monday(todayStr),-7); render(); };
+
+// ---------- task modal ----------
+let editing = null, fStatusVal = 'ns', fPriVal = 'medium', fSubs = [];
+function renderSubsEdit(focusIdx){
+  const box = $('#fSubs'); box.innerHTML = '';
+  fSubs.forEach((s, i) => {
+    const row = document.createElement('div'); row.className = 'sub sub-row'+(s.done?' done':'');
+    row.innerHTML = `<input type="checkbox"${s.done?' checked':''}>
+      <input type="text" class="stext" value="${esc(s.text)}" maxlength="140">
+      <span class="ctl"><button type="button" data-mv="-1" title="Move up"${i===0?' disabled':''}>▲</button><button type="button" data-mv="1" title="Move down"${i===fSubs.length-1?' disabled':''}>▼</button><button type="button" data-del title="Remove">✕</button></span>`;
+    row.querySelector('input[type=checkbox]').addEventListener('change', e => { s.done = e.target.checked; row.classList.toggle('done', s.done); });
+    const txt = row.querySelector('.stext');
+    txt.addEventListener('input', () => { s.text = txt.value; });
+    txt.addEventListener('keydown', e => {
+      if (e.key==='Enter'){ e.preventDefault(); $('#fSubNew').focus(); }
+      if (e.altKey && (e.key==='ArrowUp' || e.key==='ArrowDown')){ e.preventDefault(); moveSub(i, e.key==='ArrowUp' ? -1 : 1); }
+    });
+    row.querySelectorAll('[data-mv]').forEach(b => b.addEventListener('click', () => moveSub(i, +b.dataset.mv)));
+    row.querySelector('[data-del]').addEventListener('click', () => { fSubs.splice(i,1); renderSubsEdit(); });
+    box.appendChild(row);
+  });
+  if (focusIdx !== undefined && box.children[focusIdx]) box.children[focusIdx].querySelector('.stext').focus();
+}
+function moveSub(i, d){
+  const j = i + d; if (j < 0 || j >= fSubs.length) return;
+  [fSubs[i], fSubs[j]] = [fSubs[j], fSubs[i]];
+  renderSubsEdit(j);
+}
+function addSub(){
+  const inp = $('#fSubNew'); const text = inp.value.trim(); if (!text) return;
+  if (fSubs.length >= 30) return;
+  fSubs.push({id: uid(), text, done:false}); inp.value = ''; renderSubsEdit(); inp.focus();
+}
+function setDescMode(m){
+  document.querySelectorAll('#descMode button').forEach(b => b.classList.toggle('on', b.dataset.m===m));
+  $('#fNotes').classList.toggle('hidden', m==='preview');
+  const pv = $('#fNotesPreview'); pv.classList.toggle('hidden', m!=='preview');
+  if (m==='preview') pv.innerHTML = renderMd($('#fNotes').value) || '<span style="color:var(--muted)">Nothing to preview</span>';
+}
+document.querySelectorAll('#descMode button').forEach(b => b.onclick = () => setDescMode(b.dataset.m));
+$('#fSubAdd').onclick = addSub;
+$('#fSubNew').addEventListener('keydown', e => { if (e.key==='Enter'){ e.preventDefault(); addSub(); } });
+function setStatus(s){ fStatusVal=s; document.querySelectorAll('#fStatus button').forEach(b=>b.classList.toggle('on', b.dataset.s===s)); }
+document.querySelectorAll('#fStatus button').forEach(b => b.onclick = () => setStatus(b.dataset.s));
+function setPri(p){ fPriVal=p; document.querySelectorAll('#fPri button').forEach(b=>b.classList.toggle('on', b.dataset.p===p)); }
+document.querySelectorAll('#fPri button').forEach(b => b.onclick = () => setPri(b.dataset.p));
+function fillWho(selected){
+  const el = $('#fWho'); el.innerHTML='';
+  const names = [...team];                                   // only current team members can be picked
+  if (!names.length){ el.innerHTML = '<span class="none">Add names under Team to assign tasks</span>'; return; }
+  const gone = selected.filter(s => s && !names.includes(s));
+  if (gone.length){ const w = document.createElement('span'); w.className='none'; w.style.width='100%'; w.textContent = 'Was assigned to '+gone.join(', ')+' (no longer on the team) — pick someone else.'; el.appendChild(w); }
+  names.forEach(n => {
+    const on = selected.includes(n);
+    const l = document.createElement('label'); l.className = on ? 'on' : '';
+    l.innerHTML = `<input type="checkbox" value="${esc(n)}"${on?' checked':''}>${whoPill(n)}`;
+    l.querySelector('input').addEventListener('change', e => l.classList.toggle('on', e.target.checked));
+    el.appendChild(l);
+  });
+}
+function pickedWho(){ return [...document.querySelectorAll('#fWho input:checked')].map(i => i.value); }
+function openTask(id){
+  editing = id ? tasks[id] : null;
+  $('#taskTitle').textContent = editing ? 'Edit task' : 'New task';
+  $('#taskErr').classList.add('hidden');
+  $('#fTitle').value = editing ? editing.title : '';
+  setStatus(editing ? editing.status : 'ns');
+  setPri(editing ? priOf(editing) : 'medium');
+  fillWho(editing ? assignees(editing) : (whoFilter ? [whoFilter] : []));
+  $('#fStart').value = editing ? editing.start : todayStr;
+  $('#fDue').value = editing ? editing.due : addDays(todayStr, 7);
+  $('#fNotes').value = editing ? (editing.notes||'') : '';
+  setDescMode('write');
+  fSubs = editing && Array.isArray(editing.subs) ? editing.subs.map(s => ({...s})) : [];
+  $('#fSubNew').value = ''; renderSubsEdit();
+  $('#fDelete').classList.toggle('hidden', !editing);
+  $('#taskOv').classList.remove('hidden'); $('#fTitle').focus();
+}
+$('#addBtn').onclick = () => openTask(null);
+$('#fCancel').onclick = () => $('#taskOv').classList.add('hidden');
+$('#fDelete').onclick = () => { if (editing && confirmInline()) { removeTask(editing.id); $('#taskOv').classList.add('hidden'); } };
+function confirmInline(){ const b=$('#fDelete'); if (b.dataset.armed){ return true; } b.dataset.armed='1'; b.textContent='Click again to delete'; setTimeout(()=>{ delete b.dataset.armed; b.textContent='Delete'; },3000); return false; }
+$('#taskForm').onsubmit = e => {
+  e.preventDefault();
+  const title=$('#fTitle').value.trim(), start=$('#fStart').value, due=$('#fDue').value;
+  if (!title || !start || !due) return;
+  if (due < start){ const er=$('#taskErr'); er.textContent='Due date is before the start date.'; er.classList.remove('hidden'); return; }
+  const t = {
+    id: editing ? editing.id : uid(), title, status:fStatusVal, priority:fPriVal, whos: pickedWho(), who: pickedWho()[0] || '', start, due,
+    notes:$('#fNotes').value.trim(), subs: fSubs.map(s => ({id:s.id, text:(s.text||'').trim(), done:!!s.done})).filter(s => s.text), createdAt: editing ? (editing.createdAt||todayStr) : todayStr, updatedAt: todayStr,
+    doneAt: fStatusVal==='dn' ? ((editing&&editing.doneAt)||todayStr) : null
+  };
+  saveTask(t); $('#taskOv').classList.add('hidden');
+};
+
+// ---------- team modal ----------
+function parseTeam(text){
+  const rows = []; const seen = new Set();
+  text.split('\n').forEach(line => {
+    const m = /^\s*([^,]+?)\s*,\s*([^\s,]+@[^\s,]+)\s*$/.exec(line);
+    if (!m) return;
+    const email = m[2].toLowerCase(); if (seen.has(email)) return; seen.add(email);
+    rows.push({name: m[1], email});
+  });
+  return rows.slice(0, 20);
+}
+function teamPreview(){
+  const rows = parseTeam($('#teamNames').value);
+  $('#teamPreview').innerHTML = rows.map((r,i) => `<span class="who c${i%8}"><span class="av">${esc([...r.name][0].toUpperCase())}</span>${esc(r.name)}</span>`).join('');
+}
+$('#teamBtn').onclick = () => {
+  $('#teamNames').value = teamRows.map(r => `${r.name}, ${r.email}`).join('\n');
+  $('#teamNames').readOnly = !isOwner();
+  $('#teamForm').querySelector('button[type=submit]').classList.toggle('hidden', !isOwner());
+  teamPreview(); $('#teamOv').classList.remove('hidden');
+};
+$('#teamNames').addEventListener('input', teamPreview);
+$('#teamCancel').onclick = () => $('#teamOv').classList.add('hidden');
+$('#teamForm').onsubmit = e => {
+  e.preventDefault();
+  const rows = parseTeam($('#teamNames').value);
+  if (!rows.length){ return; }
+  saveTeam(rows); $('#teamOv').classList.add('hidden');
+};
+
+// ---------- weekly summaries ----------
+// A week's data is derived from the tasks themselves: "finished" = marked done that week,
+// "still open" = existed by the end of the week and wasn't done yet. Notes are stored per week.
+function weekData(ws){
+  const we = addDays(ws,6);
+  const list = sorted();
+  const done = list.filter(t => t.status==='dn' && t.doneAt && t.doneAt>=ws && t.doneAt<=we);
+  // "Still open" ordered by status: in progress first, then not started; overdue items float to the top of each group.
+  const rank = t => (t.status==='ns' ? 2 : 0) + ((t.due < we && t.due < todayStr) ? 0 : 1);
+  const open = list.filter(t => (t.createdAt||t.start||'') <= we && !(t.status==='dn' && t.doneAt && t.doneAt<=we))
+                   .sort((a,b) => rank(a)-rank(b) || priRank(a)-priRank(b) || (a.due||'').localeCompare(b.due||''));
+  const inProg = open.filter(t => t.status==='ip' || (t.status==='dn'));      // was being worked on
+  const notStarted = open.filter(t => t.status==='ns');
+  const overdue = open.filter(t => t.due < ws);
+  const wkNotes = Object.values(notes).filter(n => n.week===ws).sort((a,b)=>(a.at||'').localeCompare(b.at||''));
+  return {ws, we, done, open, inProg, notStarted, overdue, notes: wkNotes};
+}
+function weekList(){
+  const cur = monday(todayStr);
+  let earliest = cur;
+  Object.values(tasks).forEach(t => { const d = monday(t.createdAt||t.start||todayStr); if (d < earliest) earliest = d; });
+  Object.values(notes).forEach(n => { if (n.week < earliest) earliest = n.week; });
+  const weeks = []; let w = cur;
+  while (w >= earliest && weeks.length < 104){ weeks.push(w); w = addDays(w,-7); }
+  return weeks;
+}
+function slackText(d){
+  let s = `*Weekly update — ${fmt(d.ws)} to ${fmt(d.we)}*\n${d.done.length} finished · ${d.open.length} still open${d.overdue.length ? ' · '+d.overdue.length+' overdue' : ''}\n`;
+  const people = peopleIn([...d.done, ...d.open]);
+  const openLine = t => { const late = t.due < d.we && t.due < todayStr; return `${late ? '⚠️' : (t.status==='ns' ? '⬜' : '🔄')} ${t.priority==='high' ? '[HIGH] ' : ''}${t.title} — due ${fmt(t.due)}${late ? ' (overdue)' : ''}`; };
+  if (sumMode === 'team'){
+    s += `\n*Finished*\n` + (d.done.length ? d.done.map(t => `  ✅ ${t.title} (${namesOf(t)})`).join('\n') : '  Nothing marked done this week') + '\n';
+    if (d.open.length) s += `\n*Still open*\n` + d.open.map(t => `  ${openLine(t)} (${namesOf(t)})`).join('\n') + '\n';
+  } else people.forEach(p => {
+    const pd = d.done.filter(t => hasPerson(t,p)), po = d.open.filter(t => hasPerson(t,p));
+    if (!pd.length && !po.length) return;
+    s += `\n*${p}*\n`;
+    pd.forEach(t => { s += `  ✅ ${t.title}\n`; });
+    po.forEach(t => { s += `  ${openLine(t)}\n`; });
+  });
+  if (d.notes.length) s += `\n*Notes & issues*\n` + d.notes.map(n => `• ${n.kind==='issue'?'⚠️ ':''}${n.who||'Someone'}: ${n.text}`).join('\n') + '\n';
+  return s.trim();
+}
+function doneLi(t){ return `<li><span class="ic ok">✓</span><span class="tt">${esc(t.title)}</span><span class="d">${esc(fmt(t.doneAt))}</span></li>`; }
+function openLi(t, we){
+  const late = t.due < we && t.due < todayStr;
+  const ic = t.status==='ns' ? '○' : '◐';
+  return `<li><span class="ic ${late?'late':(t.status==='ns'?'ns':'ip')}">${late?'!':ic}</span><span class="tt">${esc(t.title)}${subsProg(t)}</span>${priTag(t)}<span class="d${late?' late':''}">due ${esc(fmt(t.due))}</span></li>`;
+}
+function teamBlock(d){
+  const people = peopleIn([...d.done, ...d.open]);
+  const li = t => `<li><span class="ic ok">✓</span><span class="tt">${esc(t.title)}</span>${whoPills(t)}<span class="d">${esc(fmt(t.doneAt))}</span></li>`;
+  const lo = t => { const late = t.due < d.we && t.due < todayStr; return `<li><span class="ic ${late?'late':(t.status==='ns'?'ns':'ip')}">${late?'!':(t.status==='ns'?'○':'◐')}</span><span class="tt">${esc(t.title)}${subsProg(t)}</span>${whoPills(t)}${priTag(t)}<span class="d${late?' late':''}">due ${esc(fmt(t.due))}</span></li>`; };
+  return `
+    <div class="team-lists">
+      <div class="plist"><h4>What the team finished</h4>${d.done.length ? '<ul>'+d.done.map(li).join('')+'</ul>' : '<div class="none">Nothing marked done this week</div>'}</div>
+      <div class="plist"><h4>Still open</h4>${d.open.length ? '<ul>'+d.open.map(lo).join('')+'</ul>' : '<div class="none">—</div>'}</div>
+    </div>`;
+}
+function personBlock(name, done, open, we){
+  const total = done.length + open.length;
+  return `<div class="person">
+    <div class="pname">${whoPill(name)}<span class="pc">${done.length} done · ${open.length} open</span></div>
+    <div class="plist"><h4>Finished</h4>${done.length ? '<ul>'+done.map(doneLi).join('')+'</ul>' : '<div class="none">—</div>'}</div>
+    <div class="plist"><h4>Still open</h4>${open.length ? '<ul>'+open.map(t=>openLi(t,we)).join('')+'</ul>' : '<div class="none">—</div>'}</div>
+  </div>`;
+}
+let sumDirty = false;
+let sumMode = 'team';
+try { sumMode = localStorage.getItem('tasks.sumMode') === 'person' ? 'person' : 'team'; } catch(e){}
+document.querySelectorAll('#sumMode button').forEach(b => b.onclick = () => {
+  sumMode = b.dataset.mode; try { localStorage.setItem('tasks.sumMode', sumMode); } catch(e){} render();
+});
+function renderSummaries(){
+  document.querySelectorAll('#sumMode button').forEach(b => b.classList.toggle('on', b.dataset.mode===sumMode));
+  const box = $('#sumList');
+  // Don't rebuild the cards while someone is typing a note; redraw when they leave the field.
+  if (box.contains(document.activeElement) && document.activeElement.tagName==='TEXTAREA'){ sumDirty = true; return; }
+  sumDirty = false;
+  box.innerHTML = '';
+  const showEmpty = $('#showEmpty').checked;
+  const cur = monday(todayStr);
+  let shown = 0;
+  weekList().forEach(ws => {
+    const d = weekData(ws);
+    const empty = !d.done.length && !d.notes.length && !d.open.length;
+    if (empty && !showEmpty && ws!==cur) return;
+    shown++;
+    const card = document.createElement('div'); card.className = 'wk-card' + (ws===cur ? ' cur' : '');
+    const draft = noteDrafts[ws] || {who: team[0]||'', kind:'note', text:''};
+    const whoOpts = [...team].map(n => `<option value="${esc(n)}"${n===draft.who?' selected':''}>${esc(n)}</option>`).join('') + (team.length ? '' : '<option value="">(add names under Team)</option>');
+    card.innerHTML = `
+      <div class="wk-head"><h2>Week of ${esc(fmt(ws))} – ${esc(fmt(d.we))}</h2>${ws===cur?'<span class="pill">This week</span>':''}
+        <span class="stats">${d.done.length} finished · ${d.inProg.length} in progress${d.overdue.length?' · <span style="color:var(--danger)">'+d.overdue.length+' overdue</span>':''}</span>
+        <button class="btn" data-copy>Copy for Slack</button></div>
+      <div class="wk-body">${(() => {
+        if (sumMode === 'team') return teamBlock(d);
+        const people = peopleIn([...d.done, ...d.open]);
+        const blocks = people.map(p => {
+          const pd = d.done.filter(t => hasPerson(t,p)), po = d.open.filter(t => hasPerson(t,p));
+          return (pd.length || po.length) ? personBlock(p, pd, po, d.we) : '';
+        }).join('');
+        return blocks || '<div class="wk-empty">No tasks this week</div>';
+      })()}</div>
+      <div class="wk-notes"><h3>Notes & issues</h3>
+        <div class="notes-list">${d.notes.map(n => `<div class="note"><div class="nh"><b style="color:${cVar(n.who)}">${esc(n.who||'Someone')}</b><span class="tag ${n.kind==='issue'?'issue':'note'}">${n.kind==='issue'?'Issue':'Note'}</span><span>${esc(fmt(n.at))}</span><button data-del="${esc(n.id)}" title="Delete">✕</button></div><p>${esc(n.text)}</p></div>`).join('')}</div>
+        <form class="note-form">
+          <select name="who">${whoOpts}</select>
+          <select name="kind"><option value="note"${draft.kind==='note'?' selected':''}>Note</option><option value="issue"${draft.kind==='issue'?' selected':''}>Issue</option></select>
+          <textarea name="text" placeholder="Add a note or flag an issue for this week…" maxlength="1000">${esc(draft.text)}</textarea>
+          <button class="btn primary" type="submit">Add</button>
+        </form>
+      </div>`;
+    const form = card.querySelector('.note-form');
+    form.addEventListener('input', () => { noteDrafts[ws] = {who: form.who.value, kind: form.kind.value, text: form.text.value}; });
+    form.addEventListener('submit', e => {
+      e.preventDefault();
+      const text = form.text.value.trim(); if (!text) return;
+      saveNote({id: uid(), week: ws, who: form.who.value, kind: form.kind.value, text, at: todayStr});
+      noteDrafts[ws] = {who: form.who.value, kind: 'note', text: ''};
+    });
+    card.querySelector('[data-copy]').addEventListener('click', async e => {
+      const b = e.currentTarget;
+      try { await navigator.clipboard.writeText(slackText(d)); b.textContent='Copied!'; } catch(err){ b.textContent='Copy blocked'; }
+      setTimeout(()=>b.textContent='Copy for Slack',2000);
+    });
+    card.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', () => {
+      if (b.dataset.armed){ removeNote(b.dataset.del); return; }
+      b.dataset.armed='1'; b.textContent='Delete?'; setTimeout(()=>{ delete b.dataset.armed; b.textContent='✕'; },3000);
+    }));
+    box.appendChild(card);
+  });
+  if (!shown) box.innerHTML = '<div class="empty">No weeks to show yet — add some tasks first.</div>';
+}
+$('#showEmpty').onchange = () => render();
+$('#sumList').addEventListener('focusout', () => { if (sumDirty) setTimeout(() => { if (sumDirty && view==='summaries') render(); }, 150); });
+
+// ---------- misc ----------
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { view=b.dataset.view; render(); });
+$('#doneToggle').onclick = () => { showAllDone = !showAllDone; render(); };
+$('#whoFilter').onchange = e => {
+  whoFilter = e.target.value;
+  try { localStorage.setItem('tasks.whoFilter', whoFilter); } catch(err){}
+  render();
+};
+document.querySelectorAll('.ov').forEach(ov => ov.addEventListener('click', e => { if (e.target===ov) ov.classList.add('hidden'); }));
+document.addEventListener('keydown', e => { if (e.key==='Escape') document.querySelectorAll('.ov').forEach(o=>o.classList.add('hidden')); });
+
+init();
+})();
+</script>
+</body>
+</html>
